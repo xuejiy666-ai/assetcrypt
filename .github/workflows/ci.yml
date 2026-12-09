@@ -28,7 +28,7 @@ jobs:
         run: |
           set -e
           for f in deps/dexlib2.jar deps/guava.jar deps/apksig.jar deps/jsr305.jar \
-                   tool/pine16k/core-0.3.0.aar tool/THIRD-PARTY-NOTICES.txt public/index.html; do
+                   tool/pine16k/vendor tool/pine16k/SHA256SUMS tool/THIRD-PARTY-NOTICES.txt public/index.html; do
             test -e "$f" || { echo "缺失 $f"; exit 1; }
           done
           echo OK
