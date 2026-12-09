@@ -1,0 +1,173 @@
+--- a/core/src/main/cpp/utils/memory.cpp
++++ b/core/src/main/cpp/utils/memory.cpp
+@@ -2,17 +2,20 @@
+ // Created by canyie on 2020/3/11.
+ //
+ 
+-#include <sys/user.h>
++#include <unistd.h>
+ #include <sys/mman.h>
+ #include <sys/prctl.h>
+-#include <bits/sysconf.h>
+ #include "memory.h"
+ #include "lock.h"
+ #include "../pine_config.h"
+ 
+ using namespace pine;
+ 
+-const size_t Memory::page_size = static_cast<const size_t>(sysconf(_SC_PAGESIZE));
++const size_t Memory::page_size = []() -> size_t {
++    long size = sysconf(_SC_PAGESIZE);
++    if (UNLIKELY(size <= 0)) FATAL("Cannot determine runtime page size: %ld", size);
++    return static_cast<size_t>(size);
++}();
+ 
+ uintptr_t Memory::address = 0;
+ size_t Memory::offset = 0;
+@@ -43,10 +46,10 @@
+         return nullptr;
+     }
+     if (PineConfig::debug)
+-        LOGD("Mapped new memory %p (size %u)", mapped, page_size);
++        LOGD("Mapped new memory %p (size %zu)", mapped, page_size);
+ 
+     if (!PineConfig::anti_checks)
+-        prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, mapped, size, "pine codes");
++        prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, mapped, page_size, "pine codes");
+ 
+     memset(mapped, 0, page_size);
+     address = reinterpret_cast<uintptr_t>(mapped);
+--- a/core/src/main/cpp/utils/memory.h
++++ b/core/src/main/cpp/utils/memory.h
+@@ -5,6 +5,7 @@
+ #ifndef PINE_MEMORY_H
+ #define PINE_MEMORY_H
+ 
++#include <cstdint>
+ #include <cerrno>
+ #include <mutex>
+ #include <sys/mman.h>
+@@ -16,10 +17,19 @@
+     public:
+         static void* AllocUnprotected(size_t size);
+ 
+-        static inline bool Unprotect(void* ptr) {
+-            size_t alignment = (uintptr_t) ptr % page_size;
+-            void* aligned_ptr = (void*) ((uintptr_t) ptr - alignment);
+-            int result = mprotect(aligned_ptr, page_size, PROT_READ | PROT_WRITE | PROT_EXEC);
++        static inline bool Unprotect(void* ptr, size_t size = 1) {
++            if (size == 0) return true;
++            uintptr_t address = reinterpret_cast<uintptr_t>(ptr);
++            size_t alignment = address % page_size;
++            if (UNLIKELY(size - 1 > UINTPTR_MAX - address ||
++                         size > SIZE_MAX - alignment - (page_size - 1))) {
++                errno = EOVERFLOW;
++                LOGE("mprotect range overflow for %p (size %zu)", ptr, size);
++                return false;
++            }
++            void* aligned_ptr = reinterpret_cast<void*>(address - alignment);
++            size_t length = AlignUp(alignment + size, page_size);
++            int result = mprotect(aligned_ptr, length, PROT_READ | PROT_WRITE | PROT_EXEC);
+             if (UNLIKELY(result == -1)) {
+                 LOGE("mprotect failed for %p: %s (%d)", ptr, strerror(errno), errno);
+                 return false;
+--- a/core/src/main/cpp/utils/scoped_memory_access_protection.cpp
++++ b/core/src/main/cpp/utils/scoped_memory_access_protection.cpp
+@@ -15,7 +15,7 @@
+     uintptr_t fault_addr = context->uc_mcontext.fault_address;
+ 
+     if (LIKELY(info->si_code == SEGV_ACCERR)) {
+-        if (LIKELY(fault_addr >= current->addr && fault_addr <= (current->addr + current->size))) {
++        if (LIKELY(fault_addr >= current->addr && fault_addr - current->addr < current->size)) {
+             if (LIKELY(current->max_retries-- > 0)) {
+                 LOGW("Segmentation fault when trying access %p, unprotect it and try again", (void*) fault_addr);
+                 if (LIKELY(Memory::Unprotect(reinterpret_cast<void*>(fault_addr))))
+--- a/core/src/main/cpp/trampoline/trampoline_installer.cpp
++++ b/core/src/main/cpp/trampoline/trampoline_installer.cpp
+@@ -200,14 +200,13 @@
+ void* TrampolineInstaller::InstallInlineTrampoline(art::ArtMethod* target, art::ArtMethod* bridge,
+                                                    bool skip_first_few_bytes) {
+     void* target_code_addr = target->GetCompiledCodeAddr();
+-    bool target_code_writable = Memory::Unprotect(target_code_addr);
+-    if (UNLIKELY(!target_code_writable)) {
+-        LOGE("Failed to make target code writable!");
+-        return nullptr;
+-    }
+-
+     size_t backup_size = kDirectJumpTrampolineSize;
+     if (skip_first_few_bytes) backup_size += kSkipBytes;
++    bool target_code_writable = Memory::Unprotect(target_code_addr, backup_size);
++    if (UNLIKELY(!target_code_writable)) {
++        LOGE("Failed to make target code writable!");
++        return nullptr;
++    }
+ 
+     void* backup = Backup(target, backup_size);
+     if (UNLIKELY(!backup)) return nullptr;
+@@ -216,7 +215,7 @@
+     if (UNLIKELY(!bridge_jump_trampoline)) return nullptr;
+ 
+     {
+-        ScopedMemoryAccessProtection protection(target_code_addr, kDirectJumpTrampolineSize);
++        ScopedMemoryAccessProtection protection(target_code_addr, backup_size);
+         if (skip_first_few_bytes) {
+             FillWithNopImpl(target_code_addr, kSkipBytes);
+             WriteDirectJumpTrampolineTo(AS_VOID_PTR(AS_PTR_NUM(target_code_addr) + kSkipBytes),
+@@ -238,14 +237,13 @@
+                                                              art::ArtMethod* replacement,
+                                                              bool skip_first_few_bytes) {
+     void* target_code_addr = target->GetCompiledCodeAddr();
+-    bool target_code_writable = Memory::Unprotect(target_code_addr);
+-    if (UNLIKELY(!target_code_writable)) {
+-        LOGE("Failed to make target code writable!");
+-        return nullptr;
+-    }
+-
+     size_t backup_size = kDirectJumpTrampolineSize;
+     if (skip_first_few_bytes) backup_size += kSkipBytes;
++    bool target_code_writable = Memory::Unprotect(target_code_addr, backup_size);
++    if (UNLIKELY(!target_code_writable)) {
++        LOGE("Failed to make target code writable!");
++        return nullptr;
++    }
+ 
+     void* backup = Backup(target, backup_size);
+     if (UNLIKELY(!backup)) return nullptr;
+@@ -254,7 +252,7 @@
+     if (UNLIKELY(!method_jump_trampoline)) return nullptr;
+ 
+     {
+-        ScopedMemoryAccessProtection protection(target_code_addr, kDirectJumpTrampolineSize);
++        ScopedMemoryAccessProtection protection(target_code_addr, backup_size);
+         if (skip_first_few_bytes) {
+             FillWithNopImpl(target_code_addr, kSkipBytes);
+             WriteDirectJumpTrampolineTo(AS_VOID_PTR(AS_PTR_NUM(target_code_addr) + kSkipBytes),
+@@ -272,7 +270,7 @@
+ }
+ 
+ bool TrampolineInstaller::NativeHookNoBackup(void* target, void* to) {
+-    bool target_code_writable = Memory::Unprotect(target);
++    bool target_code_writable = Memory::Unprotect(target, kDirectJumpTrampolineSize);
+     if (UNLIKELY(!target_code_writable)) {
+         LOGE("Failed to make target code %p writable!", target);
+         return false;
+@@ -286,7 +284,7 @@
+ }
+ 
+ bool TrampolineInstaller::FillWithNop(void* target, size_t size) {
+-    bool target_code_writable = Memory::Unprotect(target);
++    bool target_code_writable = Memory::Unprotect(target, size);
+     if (UNLIKELY(!target_code_writable)) {
+         LOGE("Failed to make target code %p writable!", target);
+         return false;
+--- a/core/src/main/cpp/trampoline/arch/x86.cpp
++++ b/core/src/main/cpp/trampoline/arch/x86.cpp
+@@ -54,7 +54,7 @@
+ }
+ 
+ bool X86TrampolineInstaller::NativeHookNoBackup(void* target, void* to) {
+-    bool target_code_writable = Memory::Unprotect(target);
++    bool target_code_writable = Memory::Unprotect(target, 5);
+     if (UNLIKELY(!target_code_writable)) {
+         LOGE("Failed to make target code %p writable!", target);
+         return false;

@@ -1,0 +1,17 @@
+AssetCrypt bundles these third-party components:
+
+Pine core 0.3.0, Copyright (c) canyie, https://github.com/canyie/pine . Anti 996 License Version 1.0. Includes upstream AndroidELF (Swift Gan) and Dobby (jmpews) acknowledgments. Original dependency archive: https://repo.maven.apache.org/maven2/top/canyie/pine/core/0.3.0/core-0.3.0.aar . See licenses/PINE-Anti996.txt. This license imposes labor-law and employment-rights conditions on use and redistribution.
+
+This distribution rebuilds Pine native code from publish commit 533500f532c6f9582f485273e7b5d0babfb1194d. Local modifications: runtime-page-aware complete mprotect write ranges and allocator checks, 16KB max/common linker page size, local trampoline binding. Original Java classes remain byte-identical. Patch and reproducible build inputs are in pine16k/. Bundles upstream cxx1.2.0 static libc++/libc++abi; original LLVM license texts retained under licenses/LLVM-libcxx*-LICENSE.txt. Rebuilding does not certify Android17 ART compatibility.
+
+Monocypher 4.0.2, Copyright (c) 2017-2023 Loup Vaillant and contributors, https://monocypher.org/ . Dual BSD-2-Clause / CC0; this distribution elects BSD-2-Clause. Original notices retained in source and licenses/Monocypher-header.txt.
+
+dexlib2/smali 2.5.2, Ben Gruver and contributors, BSD-3-Clause and bundled notices: licenses/dexlib2-copyright.txt.
+
+Guava 32.0.1, Google Inc., Apache-2.0: licenses/Guava-copyright.txt and licenses/Apache-2.0.txt.
+
+Android apksig, Android Open Source Project, Apache-2.0: licenses/apksig-copyright.txt and licenses/Apache-2.0.txt.
+
+JSR305 annotations and bundled notices: licenses/jsr305-copyright.txt. Used by dexlib2/Guava dependencies. These APIs and frameworks retain their upstream names; only AssetCrypt-owned entry/bridge classes and private helper methods are randomized.
+
+This tool does not provide same-process security isolation or promise complete anti-dump protection. Existing APK code and third-party artifacts retain their respective licenses and signing requirements.

@@ -1,0 +1,14 @@
+*.jar binary
+*.so binary
+*.dex binary
+*.aar binary
+*.tar.gz binary
+*.p12 binary
+*.png binary
+
+*.md text eol=lf
+*.py text eol=lf
+*.java text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.sh text eol=lf

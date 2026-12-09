@@ -1,0 +1,26 @@
+# 运行时数据：上传包、任务目录、产物、日志
+data/
+private/
+
+# 构建中间物
+tool/resources/
+tool/.jar-build.*
+tool/assetcrypt.jar
+tool/engine/*.o
+tool/engine/runtime-*.so
+tool/pine16k/build/
+tool/pine16k/out/
+
+# 永不提交：签名材料
+*.p12
+*.jks
+*.keystore
+private/password
+
+# 编辑器 / 系统
+.DS_Store
+.idea/
+.vscode/
+__pycache__/
+*.pyc
+*.log

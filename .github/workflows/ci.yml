@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Python 语法
+        run: python3 -m py_compile server.py worker.py
+      - name: Shell 语法
+        run: bash -n start.sh tool/build-jar.sh tool/engine/build-engine.sh
+      - name: Java 语法（只解析，不产出）
+        run: |
+          set -e
+          javac -d /tmp/parse-only -proc:none \
+            -cp "deps/dexlib2.jar:deps/guava.jar:deps/apksig.jar:deps/jsr305.jar" \
+            tool/AssetCrypt.java tool/BinaryManifest.java tool/RuntimeDex.java tool/ElfAlignment.java
+      - name: 关键资源存在性
+        run: |
+          set -e
+          for f in deps/dexlib2.jar deps/guava.jar deps/apksig.jar deps/jsr305.jar \
+                   tool/pine16k/core-0.3.0.aar tool/THIRD-PARTY-NOTICES.txt public/index.html; do
+            test -e "$f" || { echo "缺失 $f"; exit 1; }
+          done
+          echo OK

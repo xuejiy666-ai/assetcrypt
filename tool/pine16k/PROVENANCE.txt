@@ -1,0 +1,123 @@
+Pine 0.3.0 page-aware native rebuild
+==================================
+
+Pinned source, not a newer Pine API
+---------------------------------
+Pine publish commit 533500f532c6f9582f485273e7b5d0babfb1194d:
+https://github.com/canyie/pine/commit/533500f532c6f9582f485273e7b5d0babfb1194d
+Its message is "Publish core 0.3.0 & enhances 0.1.0 & xposed 0.2.0".
+Archive:
+https://codeload.github.com/canyie/pine/tar.gz/533500f532c6f9582f485273e7b5d0babfb1194d
+
+The exact core xz-embedded gitlink at that commit is
+ d4a9bc83c72d8087fe36ff388e89599626da7873
+https://codeload.github.com/tukaani-project/xz-embedded/tar.gz/d4a9bc83c72d8087fe36ff388e89599626da7873
+
+The release uses dev.rikka.ndk.thirdparty:cxx:1.2.0. The rebuild uses its
+original headers AND static no-exception libcxx.a, not NDK libc++ headers
+and not a new libc++_shared.so dependency:
+https://repo.maven.apache.org/maven2/dev/rikka/ndk/thirdparty/cxx/1.2.0/cxx-1.2.0.aar
+
+Slim web distribution: cxx-1.2.0.aar is repacked with only unused x86 and
+x86_64 ABI library directories removed. Retained ARM headers and archives
+are byte-identical to upstream. Original AAR SHA256:
+e5e4fdab7530f1ae5601c1458265e525f05bd43f885b691ee200d800fdd731f6
+SHA256SUMS records the trimmed archive hash; this is not the original AAR.
+
+Official Java and source artifacts:
+https://repo.maven.apache.org/maven2/top/canyie/pine/core/0.3.0/core-0.3.0.aar
+https://repo.maven.apache.org/maven2/top/canyie/pine/core/0.3.0/core-0.3.0-sources.jar
+
+All five artifacts are included under vendor/ and pinned by SHA256SUMS;
+build-pine.sh validates them before extraction. All 12 Java source files
+from the pinned Pine commit match the published 0.3.0 sources after CRLF
+normalization. The script keeps the official AAR intact except for its
+two jni/*/libpine.so entries. It does not recompile or replace classes.jar,
+and does not edit RegisterNatives signatures or Java/JNI interfaces.
+
+Page assumptions and changes
+----------------------------
+The release allocator already obtains its page size with sysconf and
+mmaps a page at a time; it has no hard-coded 4096-byte allocation limit.
+The ELF reader maps from offset zero and munmaps its byte length; the
+kernel rounds that length, so no fixed-page fix is needed there.
+
+pine-pages.patch changes only native memory/protection operations:
+- Check the runtime sysconf page-size result rather than casting a failure
+  to a huge unsigned size; use the public unistd.h declaration.
+- mprotect the complete runtime-page-rounded write range, not just the
+  first page. Pass actual jump/NOP sizes from every writer, including
+  the optional skipped instructions. Guard arithmetic overflow.
+- The SIGSEGV protection interval is half-open and cannot overflow its
+  end calculation; skipped-instruction writes use the full interval.
+- Name the complete allocated mapping via PR_SET_VMA, and print size_t
+  with %zu. The page-sized trampoline mmap allocator remains unchanged.
+
+The custom native build follows the upstream core CMake source list and
+its three xz sources, selecting arm64.cpp/.S or thumb2.cpp/.S. It uses
+host-native clang18/lld with NDK27d headers, CRT, compiler-rt, libatomic,
+and Android stubs, without invoking the NDK's x86-64 executables. It
+retains Pine's C++17/no-exception/no-RTTI/hidden-visibility design and
+reserves x18 on ARM64. It replaces upstream's ignore-all unresolved
+symbols linker option with --no-undefined.
+It adds -Bsymbolic so ARMv7 assembly's local PC-relative literal loads
+bind to this library rather than preemptible external symbols. Explicit
+Pine native C exports and JNI_OnLoad remain available; a JNI-only export
+map would incorrectly remove Pine's existing native integration API.
+
+The real final link uses BOTH -z max-page-size=16384 and
+-z common-page-size=16384, plus RELRO/NOW. No ELF header patching or
+original APK library editing is performed.
+
+Build/integration
+-----------------
+bash pine16k/build-pine.sh pine16k/out
+
+Defaults: clang-18, clang++-18, Android API29, NDK_PREBUILT=
+/workspace/android-validation/android-ndk-r27d/toolchains/llvm/prebuilt/linux-x86_64
+Overrides: CLANG, CLANGXX, NDK_PREBUILT, PINE_ANDROID_API (>=29).
+Host requirements: bash, clang18/lld, patch, tar, unzip, zip, sha256sum,
+mktemp, cp. Source and dependency downloads are NOT required at build time.
+The output contains pine-arm64-v8a.so, pine-armeabi-v7a.so and
+core-0.3.0-pine16k.aar. Set PINE_AAR to that absolute AAR path when
+running engine/build-engine.sh so its existing native-copy path does
+not restore the old Maven binaries. Then rebuild the JAR normally.
+
+Validation boundary
+-------------------
+No compile, test, lint, smoke, or device execution was run by this worker.
+The integration owner must compile and inspect the generated LOAD/RELRO
+layout, confirm unchanged AAR classes.jar and JNI startup, then run the
+application on the actual target Android/ART and page-size environment.
+16KB-linked ELF layout alone does not prove 16KB runtime behavior, and
+Android10/API29 smoke results do not prove Android17/API37 compatibility.
+Pine0.3.0 was not upgraded to add newer Android ART support here.
+
+Original APK evidence (read-only)
+--------------------------------
+original-elf-audit.json records SHA256, LOAD alignment/congruence and
+RELRO endpoints read directly from both supplied APKs. The Assets sample
+has no lib/*.so entries. The iAps ARM64 libraries have 64KB LOAD alignment
+and congruent offsets, but their RELRO ends are not 16KB-aligned and
+writable LOAD content follows those ends:
+ libluajava.so:          RELRO end 0x51000, writable LOAD end 0x51a08
+ libpl_droidsonroids_gif: RELRO end 0x1a000, writable LOAD end 0x1a038
+ libygsiyu.so:           RELRO end 0x11000, writable LOAD end 0x11030
+These layouts leave writable content in a partial 16KB RELRO page.
+The ARMv7 libraries additionally use 4KB LOAD alignment/noncongruent
+16KB offsets. Rebuilding injected Pine cannot fix original closed-source
+libraries; their owners' source/rebuild or suitable replacement binaries
+are required. The original APKs and their libraries were never edited.
+
+Licensing
+---------
+Pine uses Anti 996 License Version 1.0; the enclosing jar-tool distribution
+retains licenses/PINE-Anti996.txt and upstream acknowledgments. The xz
+archive retains its public-domain COPYING and source notices. The cxx AAR
+retains LLVM libc++/libc++abi source-header license notices; its code is
+statically relinked as in upstream Pine. Full LLVM11 libc++ and libc++abi
+license texts are retained as vendor/LLVM-libcxx-LICENSE.txt and
+vendor/LLVM-libcxxabi-LICENSE.txt, obtained from llvmorg-11.0.0 in
+https://github.com/llvm/llvm-project (libcxx/LICENSE.TXT and
+libcxxabi/LICENSE.TXT). Redistribution must retain the existing Pine
+and third-party license materials and conditions.

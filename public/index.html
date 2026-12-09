@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>AssetCrypt · APK 资源处理</title>
+  <style>
+    :root { color-scheme: dark; --bg: #0c1220; --panel: #151f30; --line: #2a3950; --text: #edf3fc; --muted: #b2c1d8; --accent: #87baff; --good: #7ce0b5; --warn: #f4ce86; --bad: #ffa7af; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.7 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    main { max-width: 1080px; margin: auto; padding: 44px 24px 28px; }
+    header { margin-bottom: 28px; }
+    .eyebrow { color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: .18em; }
+    h1 { margin: 8px 0; font-size: clamp(28px, 5vw, 40px); line-height: 1.3; letter-spacing: -.03em; }
+    h2 { font-size: 19px; margin: 0 0 14px; }
+    h3 { font-size: 15px; margin: 18px 0 6px; }
+    p { margin: 8px 0; }
+    .muted { color: var(--muted); }
+    .layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 24px; min-width: 0; }
+    .upload { display: block; background: #101929; border: 1px dashed #516c90; border-radius: 12px; padding: 22px 18px; }
+    .upload strong { display: block; margin-bottom: 10px; }
+    input[type="file"] { width: 100%; min-width: 0; color: var(--muted); font: inherit; }
+    input::file-selector-button { background: #253954; color: var(--text); border: 1px solid #4a6487; border-radius: 7px; padding: 8px 12px; margin-right: 10px; cursor: pointer; }
+    button, .download { font: inherit; font-weight: 650; border: 1px solid transparent; border-radius: 9px; padding: 10px 18px; cursor: pointer; }
+    button.primary { background: var(--accent); color: #10203a; }
+    button.secondary { background: transparent; border-color: #526887; color: var(--text); }
+    button:disabled, input:disabled { opacity: .55; cursor: not-allowed; }
+    button:hover:not(:disabled), .download:hover { filter: brightness(1.1); }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+    .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+    .file-detail { overflow-wrap: anywhere; margin-top: 10px; font-size: 13px; }
+    .notice { border-left: 3px solid var(--accent); background: #12243a; padding: 12px 14px; margin: 18px 0 0; border-radius: 0 8px 8px 0; }
+    .small { font-size: 13px; }
+    .status-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .badge { border: 1px solid #526887; border-radius: 30px; padding: 3px 11px; font-size: 12px; white-space: nowrap; }
+    .badge[data-state="running"], .badge[data-state="queued"] { color: var(--accent); border-color: #5278aa; }
+    .badge[data-state="done"] { color: var(--good); border-color: #397c65; }
+    .badge[data-state="failed"] { color: var(--bad); border-color: #935260; }
+    #stage { font-size: 18px; margin: 14px 0 8px; overflow-wrap: anywhere; }
+    dl { margin: 12px 0 0; font-size: 13px; }
+    dt { color: var(--muted); }
+    dd { margin: 0 0 8px; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .download { display: inline-block; background: var(--good); color: #102c23; text-decoration: none; }
+    .message { color: var(--warn); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .message.error { color: var(--bad); }
+    .pipeline { padding-left: 22px; margin: 12px 0 0; color: var(--muted); }
+    .pipeline li { padding: 3px 0; }
+    .wide { margin-top: 20px; }
+    .log-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+    .log-heading h2 { margin: 0; }
+    pre { margin: 0; min-height: 170px; max-height: 420px; overflow: auto; padding: 16px; border-radius: 10px; border: 1px solid var(--line); background: #090f19; color: #cbdbef; font: 12px/1.7 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .warnings { border-color: #6e5736; }
+    .warnings h2 { color: var(--warn); }
+    .warnings ul { padding-left: 20px; margin-bottom: 0; }
+    .warnings li { margin: 10px 0; }
+    code { color: #d1e4ff; font-size: .94em; overflow-wrap: anywhere; }
+    footer { color: var(--muted); font-size: 12px; padding-top: 22px; }
+    [hidden] { display: none !important; }
+    @media (max-width: 740px) { main { padding: 26px 16px; } .layout { grid-template-columns: 1fr; } .card { padding: 19px; } }
+    @media (prefers-reduced-motion: no-preference) { .badge[data-state="running"] { animation: pulse 2s ease-in-out infinite; } @keyframes pulse { 50% { opacity: .6; } } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">ASSETCRYPT / SOURCE BUILD</div>
+    <h1>上传 APK，独立编译并处理资源</h1>
+    <p class="muted">每个任务从源码重新编译 Pine 与运行时 SO，完成 APK 资源处理、打包与签名。无需在浏览器安装额外组件。</p>
+  </header>
+
+  <div class="layout">
+    <section class="card" aria-labelledby="upload-title">
+      <h2 id="upload-title">1. 选择并提交 APK</h2>
+      <form id="upload-form">
+        <label class="upload" for="apk">
+          <strong>选择原始 APK 文件</strong>
+          <input id="apk" name="apk" type="file" accept=".apk,application/vnd.android.package-archive" required aria-describedby="file-detail upload-help">
+          <span id="file-detail" class="muted file-detail">尚未选择文件</span>
+        </label>
+        <p id="upload-help" class="muted small">单文件上传。服务端默认上限 300 MiB，实际限制以部署配置为准。仅处理你有权修改的 APK。</p>
+        <div class="actions">
+          <button class="primary" id="submit" type="submit">上传并开始编译</button>
+          <span id="upload-state" class="muted small" role="status" aria-live="polite"></span>
+        </div>
+      </form>
+      <p id="submit-error" class="message error" role="alert" hidden></p>
+      <div class="notice small"><strong>每个任务独立编译，不复用编译缓存。</strong><br>每次上传均从源码构建 Pine 和运行时 SO；不是套用上一任务的二进制产物。编译期间请耐心等待。</div>
+    </section>
+
+    <section class="card" aria-labelledby="job-title">
+      <div class="status-row"><h2 id="job-title">2. 任务进度</h2><span id="badge" class="badge" data-state="idle">等待上传</span></div>
+      <div id="job-status" role="status" aria-live="polite" aria-atomic="true"><p id="stage">选择 APK 后即可开始</p></div>
+      <p class="muted small">执行阶段由后台实时报告；下列为处理流程概览，并非已完成进度。</p>
+      <ol class="pipeline small">
+        <li>接收 APK，准备独立工作目录</li>
+        <li>从源码编译 Pine 与运行时 SO</li>
+        <li>处理资源并重新打包 APK</li>
+        <li>签名并生成可下载结果</li>
+      </ol>
+      <dl id="job-meta" hidden><dt>任务 ID（请私下保存）</dt><dd id="job-id"></dd><dt>最后收到状态</dt><dd id="updated"></dd></dl>
+      <p id="poll-message" class="message small" role="status" hidden></p>
+      <p id="job-error" class="message error" role="alert" hidden></p>
+      <div class="actions">
+        <a id="download" class="download" hidden>下载处理后的 APK</a>
+        <button id="resume" class="secondary" type="button" hidden>重新连接任务</button>
+      </div>
+      <p id="result-note" class="muted small" hidden>输出 APK 使用服务端密钥重新签名，与原签名通常不同，可能无法覆盖安装。若需卸载原应用后安装，请先备份数据，卸载会清除应用数据。原签名校验和应用内完整性校验仍可能失败；请保留原包，并在目标设备上验证。</p>
+    </section>
+  </div>
+
+  <section class="card wide" aria-labelledby="log-title">
+    <div class="log-heading"><h2 id="log-title">构建日志</h2><span class="muted small">约每 2 秒更新 · 展示服务端最近 20,000 字节</span></div>
+    <pre id="log" tabindex="0" aria-label="构建日志内容">提交任务后将在此显示编译和处理日志。</pre>
+  </section>
+
+  <section class="card warnings wide" aria-labelledby="compat-title">
+    <h2 id="compat-title">兼容性边界与崩溃排查</h2>
+    <ul>
+      <li><strong>不承诺 Android 10–17 全版本兼容。</strong>必须结合设备、系统版本、ABI 和应用行为实测。Android 17 / API 37 的完整 UI、视频播放路径及 SELinux enforcing 场景不受已验证兼容性保证覆盖，属于未验证或不支持的使用范围；编译和签名成功不等于运行验证通过。</li>
+      <li><strong>不新增 VMP / dex2c，也不承诺第三方 VMP 兼容。</strong>已有加固、第三方加载器或再次进行 dex2c 转换，可能改变类名、方法名或 JNI 绑定关系，导致启动或运行时崩溃；这不表示所有 dex2c / VMP 均不可用，具体须实测。本工具只从源码重编译自身的 Pine 和运行时 SO，<strong>不会自动重编译或修复原 APK 内的第三方 SO</strong>。</li>
+      <li><strong><code>arm.Loader</code> / <code>libarm.so</code> 中的 <code>FindClass</code> 崩溃：</strong>已有日志表明，该加载器的 <code>FindClass</code> 参数格式错误。JNI 的 <code>FindClass</code> 必须使用斜杠分隔的类名，例如 <code>android/media/MediaPlayer</code> 或 <code>arm/Loader</code>，而非点分隔的 <code>android.media.MediaPlayer</code> 或 <code>arm.Loader</code>。本工具源码不含该加载器；<strong>[推断] 它来自后续转换器，需对应转换器源码定位并修复</strong>。仅重新打包、资源处理或再次转换不会自动修复该错误；类加载器上下文、类是否存在及 JNI 名称变化也需结合原始崩溃日志排查。</li>
+    </ul>
+  </section>
+  <footer>任务 ID 是访问状态、日志和产物的凭据，请勿公开分享。部署方可访问上传内容和构建结果；不要向不可信的服务提交敏感 APK。</footer>
+  <noscript><p class="message error">此页面需要启用 JavaScript 才能上传文件、查看进度和下载结果。</p></noscript>
+</main>
+<script>
+'use strict';
+(() => {
+  const byId = id => document.getElementById(id);
+  const form = byId('upload-form');
+  const fileInput = byId('apk');
+  const submit = byId('submit');
+  const log = byId('log');
+  const stateLabels = { queued: '排队中', running: '处理中', done: '已完成', failed: '失败' };
+  let currentId = null;
+  let pollTimer = null;
+  let pollController = null;
+  let generation = 0;
+  let pollFailures = 0;
+
+  function message(id, text) {
+    const element = byId(id);
+    element.textContent = text;
+    element.hidden = !text;
+  }
+
+  function busy(value) {
+    submit.disabled = value;
+    fileInput.disabled = value;
+  }
+
+  function badge(state, label) {
+    byId('badge').dataset.state = state;
+    byId('badge').textContent = label || stateLabels[state] || '状态未知';
+  }
+
+  function stopPolling() {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+    if (pollController) pollController.abort();
+    pollController = null;
+  }
+
+  async function responseJSON(response) {
+    let data;
+    try {
+      data = await response.json();
+    } catch (_) {
+      throw new Error('服务器未返回有效 JSON（HTTP ' + response.status + '），请检查服务或反向代理配置。');
+    }
+    if (!response.ok) {
+      const detail = data && typeof data.error === 'string' ? data.error : '请求失败';
+      throw new Error(detail + '（HTTP ' + response.status + '）');
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('服务器返回的任务数据无效。');
+    return data;
+  }
+
+  function updateLog(text) {
+    if (typeof text !== 'string' || text === log.textContent) return;
+    const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+    log.textContent = text || '任务已创建，等待构建日志…';
+    if (nearBottom) log.scrollTop = log.scrollHeight;
+  }
+
+  async function poll(id, token) {
+    if (token !== generation || id !== currentId) return;
+    const controller = new AbortController();
+    pollController = controller;
+    const deadline = setTimeout(() => controller.abort(), 20000);
+    try {
+      const response = await fetch('/api/jobs/' + id, { cache: 'no-store', signal: controller.signal });
+      const data = await responseJSON(response);
+      if (token !== generation) return;
+      if (!Object.prototype.hasOwnProperty.call(stateLabels, data.state)) throw new Error('服务器返回了无法识别的任务状态。');
+      pollFailures = 0;
+      message('poll-message', '');
+      byId('resume').hidden = true;
+      badge(data.state);
+      byId('stage').textContent = typeof data.stage === 'string' && data.stage ? data.stage : stateLabels[data.state];
+      byId('updated').textContent = new Date().toLocaleString('zh-CN');
+      updateLog(data.log);
+      if (data.state === 'done' || data.state === 'failed') {
+        busy(false);
+        byId('upload-state').textContent = '本次任务已结束，可以选择文件再次提交。';
+        submit.textContent = data.state === 'failed' ? '重新提交 APK' : '提交新的任务';
+        if (data.state === 'done') {
+          // Accept download_url only for this job's fixed same-origin route.
+          const downloadPath = '/api/jobs/' + id + '/download';
+          byId('download').href = data.download_url === downloadPath ? data.download_url : downloadPath;
+          byId('download').hidden = false;
+          byId('result-note').hidden = false;
+        } else {
+          message('job-error', typeof data.error === 'string' && data.error ? data.error : '后台处理失败，请查看构建日志。修复原因后可以重新提交。');
+        }
+        return;
+      }
+      pollTimer = setTimeout(() => poll(id, token), 2000);
+    } catch (error) {
+      if (token !== generation) return;
+      pollFailures += 1;
+      message('poll-message', '暂时无法获取进度：' + (error.name === 'AbortError' ? '状态请求超时。' : error.message) + '\n任务可能仍在后台运行；5 秒后自动重连，也可手动重连。请勿重复上传同一任务。');
+      byId('resume').hidden = false;
+      byId('resume').textContent = '重新连接任务（' + pollFailures + ' 次连接失败）';
+      pollTimer = setTimeout(() => poll(id, token), 5000);
+    } finally {
+      clearTimeout(deadline);
+      if (pollController === controller) pollController = null;
+    }
+  }
+
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files[0];
+    byId('file-detail').textContent = file ? file.name + ' · ' + (file.size / 1048576).toFixed(2) + ' MiB' : '尚未选择文件';
+    message('submit-error', '');
+  });
+
+  byId('resume').addEventListener('click', () => {
+    if (!currentId) return;
+    stopPolling();
+    generation += 1;
+    byId('resume').hidden = true;
+    poll(currentId, generation);
+  });
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const file = fileInput.files[0];
+    message('submit-error', '');
+    if (!file) { message('submit-error', '请先选择 APK 文件。'); return; }
+    if (!/\.apk$/i.test(file.name)) { message('submit-error', '请选择扩展名为 .apk 的文件。'); return; }
+    if (!file.size) { message('submit-error', '不能上传空文件。'); return; }
+    stopPolling();
+    generation += 1;
+    const token = generation;
+    currentId = null;
+    pollFailures = 0;
+    busy(true);
+    badge('uploading', '上传中');
+    submit.textContent = '正在上传…';
+    byId('stage').textContent = '正在上传 APK，等待服务端创建任务';
+    byId('upload-state').textContent = '请勿关闭页面；大文件上传可能需要较长时间。';
+    byId('download').hidden = true;
+    byId('download').removeAttribute('href');
+    byId('result-note').hidden = true;
+    byId('job-meta').hidden = true;
+    byId('resume').hidden = true;
+    message('job-error', '');
+    message('poll-message', '');
+    log.textContent = '正在上传 APK…';
+    const body = new FormData();
+    body.append('apk', file, file.name);
+    try {
+      const response = await fetch('/api/jobs', { method: 'POST', body });
+      const data = await responseJSON(response);
+      const id = data.id || data.job_id;
+      if (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id)) throw new Error('服务器未返回有效任务 ID，无法跟踪任务。');
+      currentId = id;
+      byId('job-id').textContent = id;
+      byId('updated').textContent = '等待首次状态更新';
+      byId('job-meta').hidden = false;
+      byId('upload-state').textContent = '上传完成，后台独立编译中。';
+      submit.textContent = '正在处理…';
+      badge('queued');
+      byId('stage').textContent = '任务已创建，正在获取编译状态';
+      log.textContent = '等待后台构建日志…';
+      poll(id, token);
+    } catch (error) {
+      busy(false);
+      badge('failed', '提交失败');
+      submit.textContent = '重新提交 APK';
+      byId('stage').textContent = '未能获取任务 ID';
+      byId('upload-state').textContent = '可以重新选择文件或重试提交。';
+      message('submit-error', error.message + '\n如果连接在上传后中断，服务端可能已创建任务；重新提交会创建新的独立任务。');
+      log.textContent = '没有可跟踪的任务。';
+    }
+  });
+})();
+</script>
+</body>
+</html>
