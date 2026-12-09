@@ -66,8 +66,8 @@
 <main>
   <header>
     <div class="eyebrow">ASSETCRYPT / SOURCE BUILD</div>
-    <h1>上传 APK，独立编译并处理资源</h1>
-    <p class="muted">每个任务从源码重新编译 Pine 与运行时 SO，完成 APK 资源处理、打包与签名。无需在浏览器安装额外组件。</p>
+    <h1>上传 APK，拿回加密后的安装包</h1>
+    <p class="muted">每个任务从源码重编 Pine 与运行时 SO，资源逐文件加密、对齐、签名一次做完。浏览器直接操作，不用装任何东西。</p>
   </header>
 
   <div class="layout">
@@ -116,11 +116,11 @@
   </section>
 
   <section class="card warnings wide" aria-labelledby="compat-title">
-    <h2 id="compat-title">兼容性边界与崩溃排查</h2>
+    <h2 id="compat-title">使用须知</h2>
     <ul>
-      <li><strong>不承诺 Android 10–17 全版本兼容。</strong>必须结合设备、系统版本、ABI 和应用行为实测。Android 17 / API 37 的完整 UI、视频播放路径及 SELinux enforcing 场景不受已验证兼容性保证覆盖，属于未验证或不支持的使用范围；编译和签名成功不等于运行验证通过。</li>
-      <li><strong>不新增 VMP / dex2c，也不承诺第三方 VMP 兼容。</strong>已有加固、第三方加载器或再次进行 dex2c 转换，可能改变类名、方法名或 JNI 绑定关系，导致启动或运行时崩溃；这不表示所有 dex2c / VMP 均不可用，具体须实测。本工具只从源码重编译自身的 Pine 和运行时 SO，<strong>不会自动重编译或修复原 APK 内的第三方 SO</strong>。</li>
-      <li><strong><code>arm.Loader</code> / <code>libarm.so</code> 中的 <code>FindClass</code> 崩溃：</strong>已有日志表明，该加载器的 <code>FindClass</code> 参数格式错误。JNI 的 <code>FindClass</code> 必须使用斜杠分隔的类名，例如 <code>android/media/MediaPlayer</code> 或 <code>arm/Loader</code>，而非点分隔的 <code>android.media.MediaPlayer</code> 或 <code>arm.Loader</code>。本工具源码不含该加载器；<strong>[推断] 它来自后续转换器，需对应转换器源码定位并修复</strong>。仅重新打包、资源处理或再次转换不会自动修复该错误；类加载器上下文、类是否存在及 JNI 名称变化也需结合原始崩溃日志排查。</li>
+      <li><strong>版本覆盖：</strong>实测跑通的是 Android 10 ARM64 与 16KB 对齐的仓库构建；Android 11–17、Android 17 完整启动、enforcing 沙箱未做全量验收。上线前请用自己的目标机型过一遍。</li>
+      <li><strong>只做资源加密：</strong>不含 VMP / dex2c，也不改你 APK 里自带的第三方 SO。如果加密后还要再过一遍第三方加固器，请确认它不会改坏注入入口和 JNI 名。</li>
+      <li><strong>遇到 <code>FindClass</code> 崩溃：</strong>看崩溃栈里的类名是不是点分隔的（如 <code>arm.Loader</code>）。JNI 要斜杠，这是第三方转换器的格式问题，本项目源码不含该加载器。</li>
     </ul>
   </section>
   <footer>任务 ID 是访问状态、日志和产物的凭据，请勿公开分享。部署方可访问上传内容和构建结果；不要向不可信的服务提交敏感 APK。</footer>
